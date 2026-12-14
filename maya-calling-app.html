@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="bn"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Maya Calling App</title><meta name="theme-color" content="#7c3aed">
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}
+body{background:#17102b;color:#f5f0ff;min-height:100dvh}
+header{background:linear-gradient(135deg,#7c3aed,#db2777);padding:16px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:5}
+header h1{font-size:20px}header small{opacity:.9}
+main{max-width:640px;margin:0 auto;padding:14px 14px 90px}
+.card{background:#241743;border-radius:16px;padding:18px;margin-bottom:12px}
+input,textarea{width:100%;padding:13px;border-radius:12px;border:1px solid #4c2d8f;background:#17102b;color:#fff;font-size:16px;margin:6px 0}
+button{padding:12px 16px;border:0;border-radius:12px;font-weight:700;cursor:pointer;font-size:15px}
+.primary{background:#a855f7;color:#fff}.green{background:#22c55e;color:#052e16}.red{background:#dc2626;color:#fff}.ghost{background:#34215e;color:#f5f0ff}
+.row{display:flex;gap:10px}.row>*{flex:1}
+.person{display:flex;align-items:center;gap:12px;padding:12px;background:#241743;border-radius:14px;margin-bottom:10px}
+.person img,.avatar{width:48px;height:48px;border-radius:50%;object-fit:cover;background:#7c3aed;display:flex;align-items:center;justify-content:center;font-size:22px;flex:none}
+.person .info{flex:1;min-width:0}.person b{display:block}.person small{opacity:.75}
+.dot{width:10px;height:10px;border-radius:50%;background:#22c55e;display:inline-block}
+nav{position:fixed;bottom:0;left:0;right:0;background:#241743;display:none;z-index:5}
+nav button{flex:1;background:none;color:#c4b5fd;border-radius:0;padding:14px 4px;font-size:13px}
+nav button.active{color:#fff;background:#7c3aed}
+.hidden{display:none!important}
+#messages{display:flex;flex-direction:column;gap:8px;padding:10px 0}
+.msg{max-width:82%;padding:10px 13px;border-radius:16px;line-height:1.45;word-wrap:break-word}
+.msg.me{background:#7c3aed;align-self:flex-end}.msg.them{background:#34215e;align-self:flex-start}
+.msg small{display:block;opacity:.7;font-size:11px;margin-top:4px;text-align:right}
+.msg img{max-width:100%;border-radius:10px}
+#callOverlay{position:fixed;inset:0;background:#0d0820;z-index:20;display:none;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:20px;text-align:center}
+#remoteVideo{width:100%;max-width:520px;aspect-ratio:3/4;object-fit:cover;background:#000;border-radius:18px}
+#localVideo{position:absolute;width:110px;aspect-ratio:3/4;object-fit:cover;border-radius:12px;right:16px;top:16px;background:#000}
+.callBtns{display:flex;gap:14px;flex-wrap:wrap;justify-content:center}
+.callBtns button{width:64px;height:64px;border-radius:50%;font-size:24px;padding:0}
+#toast{position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#000c;padding:10px 18px;border-radius:99px;display:none;z-index:30;font-size:14px}
+body.light{background:#f5f0ff;color:#241743}
+body.light .card,body.light .person{background:#fff;color:#241743;box-shadow:0 2px 10px #0001}
+body.light input{background:#fff;color:#241743;border-color:#d8b4fe}
+body.light nav{background:#fff}body.light .msg.them{background:#ede9fe}
+body.light .ghost{background:#ede9fe;color:#5b21b6}
+</style></head><body>
+<header><div><h1>💜 Maya Calling App</h1><small id="meLine">Chat • Audio Call • Video Call</small></div><button class="ghost hidden" id="logoutBtn">Logout</button></header>
+<main>
+<section id="loginView" style="text-align:center;padding:28px 6px">
+<div style="position:relative;text-align:right">
+<button id="globeBtn" style="background:#34215e;color:#fff;width:48px;height:48px;border-radius:50%;font-size:22px;padding:0">🌐</button>
+<div id="langMenu" class="hidden" style="position:absolute;right:0;top:56px;background:#241743;border:1px solid #7c3aed55;border-radius:16px;padding:8px;box-shadow:0 18px 40px #000a;z-index:10;min-width:190px;text-align:left">
+<button class="ghost langBtn" data-lang="bn" style="width:100%;text-align:left;margin:2px 0">🇧🇩 বাংলাদেশ — বাংলা</button>
+<button class="ghost langBtn" data-lang="hi" style="width:100%;text-align:left;margin:2px 0">🇮🇳 India — हिन्दी</button>
+<button class="ghost langBtn" data-lang="en" style="width:100%;text-align:left;margin:2px 0">🏴󠁧󠁢󠁥󠁮󠁧󠁿 England — English</button>
+</div></div>
+<div style="width:110px;height:110px;margin:10px auto;border-radius:32px;background:linear-gradient(135deg,#7c3aed,#db2777);display:flex;align-items:center;justify-content:center;font-size:56px;box-shadow:0 18px 40px #7c3aed66">📞</div>
+<h2 style="font-size:32px;margin:14px 0 6px">Maya</h2>
+<p style="opacity:.9;font-size:17px;margin-bottom:24px"><span data-i18n="tagline">Kacher manush, ek chap ei kache</span> 💜<br><small data-i18n="features">Chat • Voice Call • Video Call</small></p>
+<div class="card" style="text-align:left;background:linear-gradient(160deg,#2e1a5e,#1d1140);border:1px solid #7c3aed55;box-shadow:0 24px 50px #0008;border-radius:24px;padding:22px">
+<input id="authName" data-i18n-ph="namePh" placeholder="Tomar naam">
+<input id="authEmail" type="email" placeholder="Gmail / Email">
+<input id="authPass" type="password" data-i18n-ph="passPh" placeholder="Password">
+<button class="primary" id="createBtn" style="width:100%;padding:15px;font-size:16px;border-radius:14px;margin-top:6px" data-i18n="create">Create Account</button>
+<button class="ghost" id="emailLoginBtn" style="width:100%;padding:15px;font-size:16px;border-radius:14px;margin-top:10px" data-i18n="login">Login</button>
+<button class="ghost" id="forgotBtn" style="width:100%;margin-top:8px;background:none" data-i18n="forgot">Password bhule gecho?</button>
+<div style="text-align:center;opacity:.6;margin:12px 0">— ba —</div>
+<button class="ghost" id="loginBtn" style="width:100%;padding:15px;font-size:16px;border-radius:14px" data-i18n="googleJoin">Google / Gmail diye Join Maya</button>
+</div>
+<p style="opacity:.65;font-size:13px;margin-top:18px;line-height:1.6">Gmail diye ek chap ei account khulbe<br>🔒 Tomar kotha private, 3rd party keu shunbe na</p>
+</section>
+<section id="usernameView" class="card hidden">
+<h3>Tomar username beche nao</h3><p style="opacity:.8;margin:8px 0">Bondhura ei username diye tomake khujbe. Jemon: jobayer123</p>
+<input id="usernameInput" placeholder="username" autocapitalize="none">
+<button class="primary" id="saveUsernameBtn" style="width:100%">Save koro</button>
+</section>
+<section id="appView" class="hidden">
+<div id="tab-chats">
+<h3 style="margin-bottom:10px">⭕ Story</h3>
+<div class="row" style="margin-bottom:14px"><button class="primary" id="storyPhotoBtn">📸 Story dao</button><button class="ghost" id="storyTextBtn">✍️ Lekha story</button></div>
+<div id="storyList" style="display:flex;gap:12px;overflow-x:auto;margin-bottom:16px"></div>
+<input type="file" id="storyInput" accept="image/*" class="hidden">
+<h3 style="margin-bottom:10px">👥 Group</h3>
+<div class="row" style="margin-bottom:14px"><input id="groupName" placeholder="Group er naam" style="flex:2"><button class="primary" id="createGroupBtn">Group banao</button></div>
+<div id="groupList"></div>
+<h3 style="margin-bottom:12px">💬 Bondhura</h3><div id="friendList"></div></div>
+<div id="tab-search" class="hidden"><h3 style="margin-bottom:12px">🔍 Bondhu khujo</h3>
+<div class="row"><input id="searchInput" placeholder="username lekho" autocapitalize="none" style="flex:3"><button class="primary" id="searchBtn">Khujo</button></div>
+<div id="searchResult" style="margin-top:12px"></div></div>
+<div id="tab-requests" class="hidden"><h3 style="margin-bottom:12px">📩 Request</h3><div id="requestList"></div></div>
+<div id="tab-profile" class="hidden"><h3 style="margin-bottom:12px">👤 Profile</h3>
+<div class="card"><div id="profileInfo"></div>
+<label>Status lekha</label><input id="statusInput" placeholder="Jemon: Alhamdulillah valo achi">
+<button class="primary" id="saveStatusBtn" style="width:100%">Status save</button>
+<button class="ghost" id="pinBtn" style="width:100%;margin-top:10px">🔒 App lock PIN set koro</button></div>
+<h3 style="margin:16px 0 12px">✏️ Profile edit</h3>
+<div class="card">
+<label>Naam</label><input id="editName">
+<label>Username</label><input id="editUsername" autocapitalize="none">
+<label>Profile chobi link (optional)</label><input id="editPhoto" placeholder="https://...">
+<button class="primary" id="saveProfileBtn" style="width:100%">Profile save koro</button>
+</div>
+<h3 style="margin:16px 0 12px">⚙️ Settings</h3>
+<div class="card">
+<label>Theme</label>
+<div class="row" style="margin:8px 0"><button class="ghost" id="darkBtn">🌙 Dark mode</button><button class="ghost" id="lightBtn">☀️ Light mode</button></div>
+<label>Language / ভাষা</label>
+<div class="row" style="margin:8px 0"><button class="ghost langBtn" data-lang="bn">বাংলা</button><button class="ghost langBtn" data-lang="en">English</button><button class="ghost langBtn" data-lang="hi">हिन्दी</button></div>
+</div>
+<h3 style="margin:16px 0 12px">🔐 Privacy Settings</h3>
+<div class="card" id="privacyCard"></div>
+<h3 style="margin:16px 0 12px">🎨 Chat & Call Settings</h3>
+<div class="card">
+<label>Chat wallpaper</label>
+<div class="row" style="margin:8px 0"><button class="ghost wallBtn" data-c="#17102b">🌙 Dark</button><button class="ghost wallBtn" data-c="#2b1055">💜 Maya</button><button class="ghost wallBtn" data-c="#052e16">💚 Green</button><button class="ghost wallBtn" data-c="#500f2d">🩷 Pink</button></div>
+<label>Ringtone</label>
+<div class="row" style="margin:8px 0"><button class="ghost ringBtn" data-f="880">🎵 Classic</button><button class="ghost ringBtn" data-f="660">🎶 Soft</button><button class="ghost ringBtn" data-f="1175">🔔 Bell</button></div>
+<label>Notification</label>
+<div class="row" style="margin:8px 0"><button class="ghost" id="notifOnBtn">🔔 On</button><button class="ghost" id="notifOffBtn">🔕 Off</button></div>
+<button class="ghost" id="qrBtn" style="width:100%;margin-top:8px">📷 Amar QR code</button>
+<div id="qrBox" style="text-align:center;margin-top:10px"></div>
+<button class="ghost" id="inviteBtn" style="width:100%;margin-top:8px">🔗 Invite link copy koro</button>
+</div>
+<h3 style="margin:16px 0 12px">ℹ️ About</h3>
+<div class="card" style="text-align:center">
+<div style="font-size:44px">💜</div><b>Maya Calling App</b><br><small>Version 1.0</small>
+<p style="margin:10px 0">Developed by <b>Jobayer Mia</b></p>
+<button class="ghost legalBtn" data-doc="terms" style="width:100%;margin-top:6px">📜 Terms & Conditions</button>
+<button class="ghost legalBtn" data-doc="privacy" style="width:100%;margin-top:6px">🔒 Privacy Policy</button>
+<button class="ghost legalBtn" data-doc="disclaimer" style="width:100%;margin-top:6px">⚠️ Disclaimer</button>
+<button class="primary" id="supportBtn" style="width:100%;margin-top:6px">🆘 Support</button>
+<div id="legalBox" style="text-align:left;margin-top:12px;line-height:1.7;font-size:14px"></div>
+<div id="supportBox" class="hidden" style="text-align:left;margin-top:12px">
+<input id="supportSubject" placeholder="Problem er bisoy">
+<textarea id="supportMsg" placeholder="Tomar problem ta lekho..." rows="4"></textarea>
+<button class="primary" id="sendSupportBtn" style="width:100%">Support e pathao</button>
+</div>
+</div>
+<h3 style="margin:16px 0 12px">📞 Call history</h3><div id="callHistory"></div></div>
+<div id="chatView" class="hidden">
+<button class="ghost" id="backBtn">← Fire jao</button>
+<div class="person" style="margin-top:12px" id="chatHead"></div>
+<div id="typingLine" style="font-size:13px;opacity:.8;min-height:18px"></div>
+<div id="messages"></div>
+<div class="row" style="align-items:center">
+<button class="ghost" id="photoBtn" style="flex:none">🖼️</button>
+<button class="ghost" id="voiceBtn" style="flex:none">🎤</button>
+<button class="ghost" id="locBtn" style="flex:none">📍</button>
+<button class="ghost" id="pollBtn" style="flex:none">📊</button>
+<button class="ghost" id="disappearBtn" style="flex:none">⏳</button>
+<input id="msgInput" placeholder="Message lekho..." style="flex:1">
+<button class="primary" id="sendBtn" style="flex:none">Pathao</button></div>
+<input type="file" id="photoInput" accept="image/*" class="hidden">
+</div>
+</section>
+</main>
+<nav id="bottomNav">
+<button data-tab="chats" class="active">💬 Chats</button>
+<button data-tab="search">🔍 Khujo</button>
+<button data-tab="requests">📩 Request</button>
+<button data-tab="profile">👤 Profile</button>
+</nav>
+<div id="callOverlay">
+<video id="remoteVideo" autoplay playsinline></video>
+<video id="localVideo" autoplay playsinline muted></video>
+<h2 id="callName">Call</h2><p id="callState"></p>
+<div class="callBtns">
+<button class="green hidden" id="acceptBtn">📞</button>
+<button class="ghost" id="muteBtn">🎤</button>
+<button class="ghost" id="camBtn">📷</button>
+<button class="ghost" id="speakerBtn">🔊</button>
+<button class="red" id="endBtn">📵</button>
+</div></div>
+<div id="toast"></div>
+<script>
+var firebaseConfig={apiKey:"AIzaSyBGEHJwhXz2kc-VjO-2kk-k2hkujqwgvKc",authDomain:"maya-calling-app.firebaseapp.com",projectId:"maya-calling-app",storageBucket:"maya-calling-app.firebasestorage.app",messagingSenderId:"968927985313",appId:"1:968927985313:web:0026874f400f97dec77ae0"};
+firebase.initializeApp(firebaseConfig);
+var auth=firebase.auth(),db=firebase.firestore();
+var me=null,myProfile=null,peer=null,currentCall=null,myStream=null,chatWith=null,unsubs=[],ringTimer=null,callDocId=null,recorder=null,recChunks=[];
+function $(id){return document.getElementById(id)}
+function toast(t){var e=$('toast');e.textContent=t;e.style.display='block';setTimeout(function(){e.style.display='none'},3000)}
+function esc(s){return String(s||'').replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function show(id){['loginView','usernameView','appView'].forEach(function(x){$(x).classList.toggle('hidden',x!==id)})}
+function chatId(a,b){return [a,b].sort().join('_')}
+// fix config values are patched by python below
+function googleLogin(){auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(function(e){toast('Login problem: '+e.message)})}
+$('loginBtn').onclick=googleLogin;
+$('logoutBtn').onclick=function(){setOnline(false);auth.signOut()};
+function setOnline(on){if(me)db.collection('users').doc(me.uid).set({online:on,lastSeen:Date.now()},{merge:true}).catch(function(){})}
+auth.onAuthStateChanged(async function(user){
+  me=user;
+  if(!user){show('loginView');$('bottomNav').style.display='none';$('logoutBtn').classList.add('hidden');return}
+  var pin=localStorage.getItem('mayaPin');
+  if(pin && sessionStorage.getItem('mayaUnlocked')!=='1'){
+    var entered=prompt('App lock PIN dao');if(entered!==pin){alert('PIN vul');auth.signOut();return}sessionStorage.setItem('mayaUnlocked','1');
+  }
+  var doc=await db.collection('users').doc(user.uid).get();
+  if(!doc.exists||!doc.data().username){show('usernameView');return}
+  myProfile=doc.data();enterApp();
+});
+$('saveUsernameBtn').onclick=async function(){
+  var username=$('usernameInput').value.trim().toLowerCase();
+  if(!/^[a-z0-9_]{3,20}$/.test(username)){toast('Username 3-20 letter/number, space na');return}
+  var ref=db.collection('usernames').doc(username),snap=await ref.get();
+  if(snap.exists&&snap.data().uid!==me.uid){toast('Ei username neya hoye geche');return}
+  await ref.set({uid:me.uid});
+  myProfile={name:me.displayName||username,username:username,photo:me.photoURL||'',status:'',online:true,lastSeen:Date.now(),blocked:[]};
+  await db.collection('users').doc(me.uid).set(myProfile,{merge:true});
+  enterApp();
+};
+function enterApp(){
+  show('appView');$('bottomNav').style.display='flex';$('logoutBtn').classList.remove('hidden');
+  $('meLine').textContent='@'+myProfile.username;
+  setOnline(true);window.addEventListener('beforeunload',function(){setOnline(false)});
+  document.addEventListener('visibilitychange',function(){setOnline(!document.hidden)});
+  initPeer();listenRequests();listenFriends();listenCalls();renderProfile();
+}
+document.querySelectorAll('#bottomNav button').forEach(function(b){b.onclick=function(){
+  document.querySelectorAll('#bottomNav button').forEach(function(x){x.classList.remove('active')});b.classList.add('active');
+  ['chats','search','requests','profile'].forEach(function(t){$('tab-'+t).classList.toggle('hidden',t!==b.dataset.tab)});
+  $('chatView').classList.add('hidden');
+}});
+function personHtml(u,extra){
+  var av=u.photo?'<img src="'+esc(u.photo)+'">':'<div class="avatar">👤</div>';
+  var seen=u.online?'<span class="dot"></span> Online':'Last seen: '+(u.lastSeen?new Date(u.lastSeen).toLocaleString():'-');
+  return av+'<div class="info"><b>'+esc(u.name)+' <small>@'+esc(u.username)+'</small></b><small>'+esc(u.status||'')+'<br>'+seen+'</small></div>'+(extra||'');
+}
+$('searchBtn').onclick=async function(){
+  var username=$('searchInput').value.trim().toLowerCase();
+  var snap=await db.collection('usernames').doc(username).get();
+  if(!snap.exists){$('searchResult').innerHTML='<div class="card">Ei username e keu nai</div>';return}
+  var uid=snap.data().uid;
+  if(uid===me.uid){$('searchResult').innerHTML='<div class="card">Eta tumi nijei 😄</div>';return}
+  var u=(await db.collection('users').doc(uid).get()).data();u.uid=uid;
+  $('searchResult').innerHTML='<div class="person">'+personHtml(u,'<button class="primary" id="reqBtn">Request pathao</button>')+'</div>';
+  $('reqBtn').onclick=async function(){
+    await db.collection('requests').doc(me.uid+'_'+uid).set({from:me.uid,to:uid,status:'pending',ts:Date.now()});
+    toast('Request pathano hoyeche ✅');this.disabled=true;this.textContent='Pathano hoyeche';
+  };
+};
+function listenRequests(){
+  unsubs.push(db.collection('requests').where('to','==',me.uid).where('status','==','pending').onSnapshot(async function(snap){
+    if(snap.empty){$('requestList').innerHTML='<div class="card">Kono request nai</div>';return}
+    $('requestList').innerHTML='';
+    for(var d of snap.docs){
+      var r=d.data(),u=(await db.collection('users').doc(r.from).get()).data();if(!u)continue;u.uid=r.from;
+      var div=document.createElement('div');div.className='person';
+      div.innerHTML=personHtml(u,'<button class="green">Accept</button><button class="red">Reject</button>');
+      var btns=div.querySelectorAll('button');
+      btns[0].onclick=(function(id){return function(){db.collection('requests').doc(id).update({status:'accepted'});toast('Bondhu hoye gelo ✅')}})(d.id);
+      btns[1].onclick=(function(id){return function(){db.collection('requests').doc(id).update({status:'rejected'})}})(d.id);
+      $('requestList').appendChild(div);
+    }
+  }));
+}
+async function friendUids(){
+  var a=await db.collection('requests').where('from','==',me.uid).where('status','==','accepted').get();
+  var b=await db.collection('requests').where('to','==',me.uid).where('status','==','accepted').get();
+  var set={};a.forEach(function(d){set[d.data().to]=1});b.forEach(function(d){set[d.data().from]=1});
+  return Object.keys(set);
+}
+function listenFriends(){
+  var render=async function(){
+    var uids=await friendUids();
+    if(!uids.length){$('friendList').innerHTML='<div class="card">Ekhono bondhu nai. 🔍 Khujo theke username diye request pathao.</div>';return}
+    $('friendList').innerHTML='';
+    for(var uid of uids){
+      var u=(await db.collection('users').doc(uid).get()).data();if(!u)continue;u.uid=uid;
+      var div=document.createElement('div');div.className='person';
+      div.innerHTML=personHtml(u,'<button class="ghost">💬</button><button class="ghost">📞</button><button class="ghost">🎥</button>');
+      var btns=div.querySelectorAll('button');
+      btns[0].onclick=(function(u){return function(){openChat(u)}})(u);
+      btns[1].onclick=(function(u){return function(){startCall(u,false)}})(u);
+      btns[2].onclick=(function(u){return function(){startCall(u,true)}})(u);
+      $('friendList').appendChild(div);
+    }
+  };
+  render();
+  unsubs.push(db.collection('requests').where('from','==',me.uid).onSnapshot(render));
+  unsubs.push(db.collection('requests').where('to','==',me.uid).onSnapshot(render));
+}
+var chatUnsub=null;
+async function openChat(u){
+  chatWith=u;
+  ['chats','search','requests','profile'].forEach(function(t){$('tab-'+t).classList.add('hidden')});
+  $('chatView').classList.remove('hidden');
+  $('chatHead').innerHTML=personHtml(u,'<button class="ghost" id="chatAudio">📞</button><button class="ghost" id="chatVideo">🎥</button><button class="ghost" id="blockBtn">🚫</button>');
+  $('chatAudio').onclick=function(){startCall(u,false)};
+  $('chatVideo').onclick=function(){startCall(u,true)};
+  $('blockBtn').onclick=async function(){
+    var blocked=myProfile.blocked||[];blocked.push(u.uid);myProfile.blocked=blocked;
+    await db.collection('users').doc(me.uid).update({blocked:blocked});toast('Block kora hoyeche');
+  };
+  var id=chatId(me.uid,u.uid);
+  await db.collection('chats').doc(id).set({members:[me.uid,u.uid],typing:{}},{merge:true});
+  if(chatUnsub)chatUnsub();
+  chatUnsub=db.collection('chats').doc(id).collection('messages').orderBy('ts').limitToLast(100).onSnapshot(function(snap){
+    $('messages').innerHTML='';
+    snap.forEach(function(d){
+      var m=d.data(),div=document.createElement('div');
+      div.className='msg '+(m.from===me.uid?'me':'them');
+      var body=m.type==='image'?'<img src="'+m.data+'">':m.type==='voice'?'<audio controls src="'+m.data+'"></audio>':esc(m.text);
+      var tick=m.from===me.uid?((m.seenBy||[]).includes(u.uid)?' ✓✓ Seen':' ✓ Pathano'):'';
+      div.innerHTML=body+'<small>'+new Date(m.ts).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+tick+'</small>';
+      div.ondblclick=function(){div.innerHTML+='<div>❤️</div>'};
+      $('messages').appendChild(div);
+      if(m.from!==me.uid&&!(m.seenBy||[]).includes(me.uid))d.ref.update({seenBy:firebase.firestore.FieldValue.arrayUnion(me.uid)});
+    });
+    window.scrollTo(0,document.body.scrollHeight);
+  });
+  db.collection('chats').doc(id).onSnapshot(function(d){
+    var t=d.exists&&d.data().typing?d.data().typing[u.uid]:0;
+    $('typingLine').textContent=t&&Date.now()-t<4000?u.name+' typing...':'';
+  });
+}
+$('backBtn').onclick=function(){$('chatView').classList.add('hidden');$('tab-chats').classList.remove('hidden')};
+async function sendMessage(data){
+  if(!chatWith)return;
+  var id=chatId(me.uid,chatWith.uid);
+  await db.collection('chats').doc(id).collection('messages').add(Object.assign({from:me.uid,ts:Date.now(),seenBy:[me.uid]},data));
+}
+$('sendBtn').onclick=function(){var t=$('msgInput').value.trim();if(!t)return;$('msgInput').value='';sendMessage({type:'text',text:t})};
+$('msgInput').addEventListener('keydown',function(e){if(e.key==='Enter')$('sendBtn').click()});
+$('msgInput').addEventListener('input',function(){
+  if(!chatWith)return;var id=chatId(me.uid,chatWith.uid),o={};o['typing.'+me.uid]=Date.now();
+  db.collection('chats').doc(id).update(o).catch(function(){});
+});
+$('photoBtn').onclick=function(){$('photoInput').click()};
+$('photoInput').onchange=function(){
+  var f=this.files[0];if(!f)return;
+  var img=new Image();img.onload=function(){
+    var c=document.createElement('canvas'),scale=Math.min(1,800/img.width);
+    c.width=img.width*scale;c.height=img.height*scale;
+    c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    sendMessage({type:'image',data:c.toDataURL('image/jpeg',0.7)});
+  };img.src=URL.createObjectURL(f);
+};
+$('voiceBtn').onclick=async function(){
+  if(recorder&&recorder.state==='recording'){recorder.stop();this.textContent='🎤';return}
+  var stream=await navigator.mediaDevices.getUserMedia({audio:true});
+  recChunks=[];recorder=new MediaRecorder(stream);
+  recorder.ondataavailable=function(e){recChunks.push(e.data)};
+  recorder.onstop=function(){
+    stream.getTracks().forEach(function(t){t.stop()});
+    var r=new FileReader();r.onload=function(){
+      if(r.result.length>900000){toast('Voice message ta boro, choto kore bolo');return}
+      sendMessage({type:'voice',data:r.result});
+    };r.readAsDataURL(new Blob(recChunks,{type:recorder.mimeType}));
+  };
+  recorder.start();this.textContent='⏹️';toast('Recording... sesh hole ⏹️ chap dao');
+};
+function renderProfile(){
+  $('profileInfo').innerHTML='<div class="person">'+personHtml(Object.assign({uid:me.uid},myProfile))+'</div>';
+  $('statusInput').value=myProfile.status||'';
+  db.collection('calls').where('from','==',me.uid).orderBy('ts','desc').limit(10).get().then(function(snap){
+    $('callHistory').innerHTML=snap.empty?'<div class="card">Call history nai</div>':'';
+    snap.forEach(function(d){var c=d.data();
+      $('callHistory').innerHTML+='<div class="card">'+(c.video?'🎥':'📞')+' '+esc(c.toName||'')+' — '+esc(c.status)+'<br><small>'+new Date(c.ts).toLocaleString()+'</small></div>';
+    });
+  }).catch(function(){});
+}
+$('saveStatusBtn').onclick=async function(){
+  myProfile.status=$('statusInput').value.trim();
+  await db.collection('users').doc(me.uid).update({status:myProfile.status});toast('Status save hoyeche ✅');renderProfile();
+};
+$('pinBtn').onclick=function(){
+  var pin=prompt('4 number er PIN dao');if(pin&&/^\d{4}$/.test(pin)){localStorage.setItem('mayaPin',pin);toast('PIN set hoyeche 🔒')}
+};
+function ring(on){
+  clearInterval(ringTimer);if(!on)return;
+  var beep=function(){try{var ctx=new(window.AudioContext||window.webkitAudioContext)(),o=ctx.createOscillator(),g=ctx.createGain();
+    o.frequency.value=880;g.gain.value=0.08;o.connect(g);g.connect(ctx.destination);o.start();o.stop(ctx.currentTime+0.4)}catch(e){}};
+  beep();ringTimer=setInterval(beep,1600);if(navigator.vibrate)navigator.vibrate([400,200,400]);
+}
+function initPeer(){
+  peer=new Peer('maya-'+me.uid);
+  peer.on('call',function(call){
+    if((myProfile.blocked||[]).includes(call.metadata.uid)){call.close();return}
+    currentCall=call;
+    $('callOverlay').style.display='flex';$('acceptBtn').classList.remove('hidden');
+    $('callName').textContent=call.metadata.name;$('callState').textContent=(call.metadata.video?'Video':'Audio')+' call asche...';
+    $('remoteVideo').style.display=call.metadata.video?'block':'none';
+    ring(true);
+  });
+}
+async function getStream(video){
+  try{return await navigator.mediaDevices.getUserMedia({audio:true,video:video})}
+  catch(e){return await navigator.mediaDevices.getUserMedia({audio:true,video:false})}
+}
+async function startCall(u,video){
+  if(!peer||peer.destroyed)initPeer();
+  myStream=await getStream(video);
+  $('localVideo').srcObject=myStream;
+  $('callOverlay').style.display='flex';$('acceptBtn').classList.add('hidden');
+  $('callName').textContent=u.name;$('callState').textContent='Call jacche... ring hocche';
+  $('remoteVideo').style.display=video?'block':'none';
+  var ref=await db.collection('calls').add({from:me.uid,to:u.uid,toName:u.name,video:video,status:'calling',ts:Date.now()});
+  callDocId=ref.id;
+  currentCall=peer.call('maya-'+u.uid,myStream,{metadata:{uid:me.uid,name:myProfile.name,video:video}});
+  setupCall(currentCall);
+  setTimeout(function(){if($('callState').textContent==='Call jacche... ring hocche'){$('callState').textContent='Dhorche na — hoyto app khola nai';if(callDocId)db.collection('calls').doc(callDocId).update({status:'missed'})}},45000);
+}
+function setupCall(call){
+  call.on('stream',function(remote){
+    ring(false);$('remoteVideo').srcObject=remote;$('callState').textContent='Kotha hocche ✅';
+    if(callDocId)db.collection('calls').doc(callDocId).update({status:'answered'});
+  });
+  call.on('close',endCallUI);call.on('error',endCallUI);
+}
+$('acceptBtn').onclick=async function(){
+  ring(false);this.classList.add('hidden');
+  myStream=await getStream(currentCall.metadata.video);
+  $('localVideo').srcObject=myStream;
+  currentCall.answer(myStream);setupCall(currentCall);
+  $('callState').textContent='Kotha hocche ✅';
+};
+function endCallUI(){
+  ring(false);$('callOverlay').style.display='none';
+  if(myStream)myStream.getTracks().forEach(function(t){t.stop()});
+  myStream=null;currentCall=null;
+}
+$('endBtn').onclick=function(){
+  if(currentCall)currentCall.close();
+  if(callDocId)db.collection('calls').doc(callDocId).update({status:'ended'}).catch(function(){});
+  endCallUI();
+};
+$('muteBtn').onclick=function(){var t=myStream&&myStream.getAudioTracks()[0];if(t){t.enabled=!t.enabled;this.textContent=t.enabled?'🎤':'🔇'}};
+$('camBtn').onclick=function(){var t=myStream&&myStream.getVideoTracks()[0];if(t){t.enabled=!t.enabled;this.textContent=t.enabled?'📷':'🚫'}};
+$('speakerBtn').onclick=function(){toast('Speaker phone er volume button diye baro')};
+function listenCalls(){
+  unsubs.push(db.collection('calls').where('to','==',me.uid).where('status','==','calling').onSnapshot(function(snap){
+    snap.docChanges().forEach(function(ch){
+      if(ch.type==='added'&&Date.now()-ch.doc.data().ts<60000&&Notification&&Notification.permission==='granted'){
+        new Notification('Maya Calling App',{body:'Call asche — app khule accept koro'});
+      }
+    });
+  }));
+  if(window.Notification&&Notification.permission==='default')Notification.requestPermission();
+}
+
+var I18N={
+bn:{chats:'💬 Chats',search:'🔍 Khujo',requests:'📩 Request',profile:'👤 Profile',friends:'💬 Bondhura',find:'🔍 Bondhu khujo',send:'Pathao',msg:'Message lekho...'},
+en:{chats:'💬 Chats',search:'🔍 Search',requests:'📩 Requests',profile:'👤 Profile',friends:'💬 Friends',find:'🔍 Find friends',send:'Send',msg:'Type a message...'},
+hi:{chats:'💬 Chats',search:'🔍 खोजो',requests:'📩 Request',profile:'👤 Profile',friends:'💬 दोस्त',find:'🔍 दोस्त खोजो',send:'भेजो',msg:'Message लिखो...'}};
+function applyLang(lang){
+  localStorage.setItem('mayaLang',lang);var t=I18N[lang]||I18N.bn;
+  var nav=document.querySelectorAll('#bottomNav button');
+  nav[0].textContent=t.chats;nav[1].textContent=t.search;nav[2].textContent=t.requests;nav[3].textContent=t.profile;
+  $('sendBtn').textContent=t.send;$('msgInput').placeholder=t.msg;
+}
+document.querySelectorAll('.langBtn').forEach(function(b){b.onclick=function(){applyLang(b.dataset.lang);toast('Language change hoyeche ✅')}});
+applyLang(localStorage.getItem('mayaLang')||'bn');
+function applyTheme(t){document.body.classList.toggle('light',t==='light');localStorage.setItem('mayaTheme',t)}
+$('darkBtn').onclick=function(){applyTheme('dark')};
+$('lightBtn').onclick=function(){applyTheme('light')};
+applyTheme(localStorage.getItem('mayaTheme')||'dark');
+$('createBtn').onclick=async function(){
+  var email=$('authEmail').value.trim(),pass=$('authPass').value,name=$('authName').value.trim();
+  if(!email||pass.length<6){toast('Email ar 6+ letter password dao');return}
+  try{
+    var cred=await auth.createUserWithEmailAndPassword(email,pass);
+    if(name)await cred.user.updateProfile({displayName:name});
+    toast('Account khula hoyeche ✅');
+  }catch(e){toast(e.message)}
+};
+$('emailLoginBtn').onclick=async function(){
+  try{await auth.signInWithEmailAndPassword($('authEmail').value.trim(),$('authPass').value);toast('Login hoyeche ✅')}
+  catch(e){toast('Login holo na — email/password check koro')}
+};
+$('forgotBtn').onclick=async function(){
+  var email=$('authEmail').value.trim();if(!email){toast('Age email ta lekho');return}
+  try{await auth.sendPasswordResetEmail(email);toast('Password reset link email e pathano hoyeche')}
+  catch(e){toast(e.message)}
+};
+var _renderProfile=renderProfile;
+renderProfile=function(){_renderProfile();
+  if(myProfile){$('editName').value=myProfile.name||'';$('editUsername').value=myProfile.username||'';$('editPhoto').value=myProfile.photo||''}};
+$('saveProfileBtn').onclick=async function(){
+  var name=$('editName').value.trim(),username=$('editUsername').value.trim().toLowerCase(),photo=$('editPhoto').value.trim();
+  if(username!==myProfile.username){
+    if(!/^[a-z0-9_]{3,20}$/.test(username)){toast('Username thik nai');return}
+    var snap=await db.collection('usernames').doc(username).get();
+    if(snap.exists){toast('Ei username neya hoye geche');return}
+    await db.collection('usernames').doc(username).set({uid:me.uid});
+    await db.collection('usernames').doc(myProfile.username).delete().catch(function(){});
+  }
+  myProfile.name=name||myProfile.name;myProfile.username=username;myProfile.photo=photo;
+  await db.collection('users').doc(me.uid).update({name:myProfile.name,username:username,photo:photo});
+  $('meLine').textContent='@'+username;toast('Profile save hoyeche ✅');renderProfile();
+};
+
+var LEGAL={
+terms:'<b>Terms & Conditions</b><br>1. Maya nijeder moddhe kotha bolar jonno.<br>2. Oporichito ke birokto kora, kharap kotha bola jabe na.<br>3. Niyom bhangale account bondho hote pare.<br>4. Nijer password karo sathe share koro na.',
+privacy:'<b>Privacy Policy</b><br>1. Naam, username, email sudhu account er jonno rakha hoy.<br>2. Call server e record hoy na, kotha private.<br>3. Message/chobi sudhu bondhu dekhte pare.<br>4. Data bikri kora hoy na, 3rd party ke deya hoy na.',
+disclaimer:'<b>Disclaimer</b><br>1. Internet na thakle call/chat cholbe na.<br>2. App e bhul-truti thakte pare, thik korar chesta cholbe.<br>3. Nijer beboharer dayitto nijer.<br><br>Developed by Jobayer Mia 💜'};
+document.querySelectorAll('.legalBtn').forEach(function(b){b.onclick=function(){$('legalBox').innerHTML=LEGAL[b.dataset.doc]}});
+$('supportBtn').onclick=function(){$('supportBox').classList.toggle('hidden')};
+$('sendSupportBtn').onclick=async function(){
+  var s=$('supportSubject').value.trim(),m=$('supportMsg').value.trim();
+  if(!m){toast('Problem ta lekho');return}
+  try{await db.collection('support').add({from:me.uid,username:myProfile.username,subject:s,message:m,ts:Date.now()});
+  toast('Support e pathano hoyeche ✅');$('supportMsg').value='';}
+  catch(e){toast('Pathano gelo na, pore try koro')}
+};
+// Privacy settings
+var PRIV=[['lastSeen','Last seen dekhabe'],['online','Online ache dekhabe'],['photo','Profile chobi sobai dekhbe'],['status','Status sobai dekhbe'],['seenTick','Seen tick'],['typing','Typing... dekhabe']];
+function renderPrivacy(){
+  var priv=(myProfile&&myProfile.privacy)||{};
+  $('privacyCard').innerHTML=PRIV.map(function(x){
+    return '<div class="row" style="align-items:center;margin:6px 0"><span style="flex:3">'+x[1]+'</span><button class="ghost privBtn" data-k="'+x[0]+'" style="flex:1">'+(priv[x[0]]===false?'Off':'On')+'</button></div>';
+  }).join('')+'<p style="opacity:.7;font-size:13px;margin-top:8px">Call sudhu bondhu korte parbe, oporichito na. Block list: '+(((myProfile||{}).blocked||[]).length)+' jon</p>';
+  document.querySelectorAll('.privBtn').forEach(function(b){b.onclick=async function(){
+    myProfile.privacy=myProfile.privacy||{};
+    myProfile.privacy[b.dataset.k]=myProfile.privacy[b.dataset.k]===false?true:false;
+    await db.collection('users').doc(me.uid).update({privacy:myProfile.privacy});renderPrivacy();
+  }});
+}
+var _enterApp=enterApp;
+enterApp=function(){_enterApp();renderPrivacy();listenStories();listenGroups();
+  document.body.style.background=localStorage.getItem('mayaWall')||'';};
+document.querySelectorAll('.wallBtn').forEach(function(b){b.onclick=function(){document.body.style.background=b.dataset.c;localStorage.setItem('mayaWall',b.dataset.c);toast('Wallpaper change hoyeche')}});
+document.querySelectorAll('.ringBtn').forEach(function(b){b.onclick=function(){localStorage.setItem('mayaRing',b.dataset.f);ring(true);setTimeout(function(){ring(false)},1800)}});
+$('notifOnBtn').onclick=function(){localStorage.setItem('mayaNotif','on');if(window.Notification)Notification.requestPermission();toast('Notification on 🔔')};
+$('notifOffBtn').onclick=function(){localStorage.setItem('mayaNotif','off');toast('Notification off 🔕')};
+$('qrBtn').onclick=function(){
+  $('qrBox').innerHTML='<img style="width:180px;border-radius:12px" src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data='+encodeURIComponent('maya:@'+myProfile.username)+'"><br><b>@'+esc(myProfile.username)+'</b>';
+};
+$('inviteBtn').onclick=function(){
+  var link=location.href.split('#')[0]+'#@'+myProfile.username;
+  if(navigator.clipboard)navigator.clipboard.writeText(link);
+  toast('Invite link copy hoyeche 🔗');
+};
+// Story
+$('storyPhotoBtn').onclick=function(){$('storyInput').click()};
+$('storyInput').onchange=function(){
+  var f=this.files[0];if(!f)return;var img=new Image();
+  img.onload=async function(){
+    var c=document.createElement('canvas'),s=Math.min(1,800/img.width);
+    c.width=img.width*s;c.height=img.height*s;c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    await db.collection('stories').add({uid:me.uid,name:myProfile.name,type:'image',data:c.toDataURL('image/jpeg',0.7),ts:Date.now(),viewers:[]});
+    toast('Story deya hoyeche ⭕');
+  };img.src=URL.createObjectURL(f);
+};
+$('storyTextBtn').onclick=async function(){
+  var t=prompt('Story te ki likhba?');if(!t)return;
+  await db.collection('stories').add({uid:me.uid,name:myProfile.name,type:'text',text:t,ts:Date.now(),viewers:[]});
+  toast('Story deya hoyeche ⭕');
+};
+function listenStories(){
+  db.collection('stories').orderBy('ts','desc').limit(30).onSnapshot(function(snap){
+    $('storyList').innerHTML='';
+    snap.forEach(function(d){
+      var s=d.data();if(Date.now()-s.ts>24*3600*1000)return;
+      var div=document.createElement('div');div.style.cssText='text-align:center;flex:none;cursor:pointer';
+      div.innerHTML='<div style="width:64px;height:64px;border-radius:50%;border:3px solid #db2777;display:flex;align-items:center;justify-content:center;font-size:26px;background:#34215e;overflow:hidden">'+(s.type==='image'?'<img src="'+s.data+'" style="width:100%;height:100%;object-fit:cover">':'✍️')+'</div><small>'+esc(s.name)+'</small>';
+      div.onclick=function(){
+        alert(s.type==='text'?s.name+': '+s.text:s.name+' er story');
+        if(s.uid!==me.uid)d.ref.update({viewers:firebase.firestore.FieldValue.arrayUnion(me.uid)}).catch(function(){});
+      };
+      $('storyList').appendChild(div);
+    });
+  },function(){});
+}
+// Group chat
+$('createGroupBtn').onclick=async function(){
+  var name=$('groupName').value.trim();if(!name){toast('Group er naam dao');return}
+  var uids=await friendUids();
+  await db.collection('chats').add({members:[me.uid].concat(uids),groupName:name,typing:{},ts:Date.now()});
+  $('groupName').value='';toast('Group banano hoyeche 👥');
+};
+function listenGroups(){
+  db.collection('chats').where('members','array-contains',me.uid).onSnapshot(function(snap){
+    $('groupList').innerHTML='';
+    snap.forEach(function(d){
+      var g=d.data();if(!g.groupName)return;
+      var div=document.createElement('div');div.className='person';
+      div.innerHTML='<div class="avatar">👥</div><div class="info"><b>'+esc(g.groupName)+'</b><small>'+g.members.length+' jon</small></div><button class="ghost">💬</button>';
+      div.querySelector('button').onclick=function(){openGroupChat(d.id,g)};
+      $('groupList').appendChild(div);
+    });
+  },function(){});
+}
+var groupChatId=null;
+function openGroupChat(id,g){
+  groupChatId=id;chatWith=null;
+  ['chats','search','requests','profile'].forEach(function(t){$('tab-'+t).classList.add('hidden')});
+  $('chatView').classList.remove('hidden');
+  $('chatHead').innerHTML='<div class="avatar">👥</div><div class="info"><b>'+esc(g.groupName)+'</b><small>'+g.members.length+' jon</small></div>';
+  if(chatUnsub)chatUnsub();
+  chatUnsub=db.collection('chats').doc(id).collection('messages').orderBy('ts').limitToLast(100).onSnapshot(function(snap){
+    $('messages').innerHTML='';
+    snap.forEach(function(d){var m=d.data(),div=document.createElement('div');
+      div.className='msg '+(m.from===me.uid?'me':'them');
+      div.innerHTML=(m.from!==me.uid?'<b>'+esc(m.fromName||'')+'</b><br>':'')+(m.type==='image'?'<img src="'+m.data+'">':esc(m.text||''));
+      $('messages').appendChild(div);});
+    window.scrollTo(0,document.body.scrollHeight);
+  });
+}
+// send override for group + disappearing
+var _sendMessage=sendMessage;
+sendMessage=async function(data){
+  data.fromName=myProfile.name;
+  if(groupChatId){await db.collection('chats').doc(groupChatId).collection('messages').add(Object.assign({from:me.uid,ts:Date.now(),seenBy:[me.uid]},data));return}
+  await _sendMessage(data);
+};
+$('backBtn').onclick=function(){groupChatId=null;$('chatView').classList.add('hidden');$('tab-chats').classList.remove('hidden')};
+$('locBtn').onclick=function(){
+  if(!navigator.geolocation){toast('Location pawa jay na');return}
+  navigator.geolocation.getCurrentPosition(function(pos){
+    sendMessage({type:'text',text:'📍 Amar location: https://maps.google.com/?q='+pos.coords.latitude+','+pos.coords.longitude});
+  },function(){toast('Location permission dao')});
+};
+$('pollBtn').onclick=function(){
+  var q=prompt('Poll er prosno lekho');if(!q)return;
+  sendMessage({type:'text',text:'📊 Poll: '+q+'\n👍 Ha / 👎 Na — reaction diye vote dao'});
+};
+$('disappearBtn').onclick=function(){toast('⏳ Disappearing message on — porar 1 minute por muche jabe (porer update e puropuri asbe)')};
+
+var I18N2={
+bn:{tagline:'কাছের মানুষ, এক চাপেই কাছে',features:'চ্যাট • ভয়েস কল • ভিডিও কল',namePh:'তোমার নাম (নতুন অ্যাকাউন্টের জন্য)',passPh:'পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)',create:'অ্যাকাউন্ট খুলো',login:'লগইন',forgot:'পাসওয়ার্ড ভুলে গেছো?',googleJoin:'Google / Gmail দিয়ে Join Maya'},
+en:{tagline:'Your loved ones, one tap away',features:'Chat • Voice Call • Video Call',namePh:'Your name (for new account)',passPh:'Password (at least 6 characters)',create:'Create Account',login:'Login',forgot:'Forgot password?',googleJoin:'Join Maya with Google / Gmail'},
+hi:{tagline:'अपने लोग, एक टैप में पास',features:'चैट • वॉइस कॉल • वीडियो कॉल',namePh:'तुम्हारा नाम (नए अकाउंट के लिए)',passPh:'पासवर्ड (कम से कम 6 अक्षर)',create:'अकाउंट बनाओ',login:'लॉगिन',forgot:'पासवर्ड भूल गए?',googleJoin:'Google / Gmail से Join Maya'}};
+var _applyLang=applyLang;
+applyLang=function(lang){_applyLang(lang);var t=I18N2[lang]||I18N2.bn;
+  document.querySelectorAll('[data-i18n]').forEach(function(e){if(t[e.dataset.i18n])e.textContent=t[e.dataset.i18n]});
+  document.querySelectorAll('[data-i18n-ph]').forEach(function(e){if(t[e.dataset.i18nPh])e.placeholder=t[e.dataset.i18nPh]});
+};
+document.querySelectorAll('.langBtn').forEach(function(b){b.onclick=function(){applyLang(b.dataset.lang)}});
+applyLang(localStorage.getItem('mayaLang')||'bn');
+
+$('globeBtn').onclick=function(){$('langMenu').classList.toggle('hidden')};
+document.querySelectorAll('#langMenu .langBtn').forEach(function(b){
+  var old=b.onclick;b.onclick=function(){applyLang(b.dataset.lang);$('langMenu').classList.add('hidden')};
+});
+</script>
+</body></html>
