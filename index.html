@@ -5634,4 +5634,268 @@ renderChats=function(){
   }))}catch(e){}})};
 })();
 </script>
+
+<style>
+#callReconnecting{position:absolute;top:calc(18px + env(safe-area-inset-top));left:50%;transform:translateX(-50%) translateY(-8px);z-index:20;display:flex;align-items:center;gap:9px;padding:9px 16px;border-radius:999px;background:rgba(17,26,44,.72);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.22);color:#fff;font-size:14px;font-weight:600;opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;white-space:nowrap}
+#callReconnecting.show{opacity:1;transform:translateX(-50%) translateY(0)}
+#callReconnecting .spin{width:15px;height:15px;border-radius:50%;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;animation:mayaSpin .8s linear infinite;flex:none}
+@keyframes mayaSpin{to{transform:rotate(360deg)}}
+</style>
+<script>
+/* ===== call stability: fast connect, auto-reconnect/ICE restart,
+   adaptive quality, reconnecting indicator (version stays 3.1) ===== */
+(function(){
+var ICE_SERVERS=[
+ {urls:'stun:stun.l.google.com:19302'},
+ {urls:'stun:stun1.l.google.com:19302'},
+ {urls:'stun:stun2.l.google.com:19302'},
+ {urls:'stun:stun3.l.google.com:19302'},
+ {urls:'stun:stun4.l.google.com:19302'},
+ {urls:'stun:stun.cloudflare.com:3478'}];
+var STR={en:{re:'Reconnecting…',poor:'Poor connection'},
+ bn:{re:'আবার সংযোগ হচ্ছে…',poor:'সংযোগ দুর্বল'},
+ hi:{re:'फिर से जुड़ रहे हैं…',poor:'कनेक्शन कमज़ोर है'},
+ ar:{re:'جارٍ إعادة الاتصال…',poor:'الاتصال ضعيف'}};
+function str(k){return (STR[typeof lang!=='undefined'?lang:'en']||STR.en)[k]}
+/* preconnect to PeerJS cloud so signaling is warm before first call */
+try{['https://0.peerjs.com'].forEach(function(h){
+ var l=document.createElement('link');l.rel='preconnect';l.href=h;
+ document.head.appendChild(l)})}catch(e){}
+/* --- reconnecting indicator --- */
+function indicator(){
+ var ov=$('callOverlay');if(!ov)return null;
+ var el=$('callReconnecting');
+ if(!el){el=document.createElement('div');el.id='callReconnecting';
+  el.innerHTML='<span class="spin"></span><span class="txt"></span>';
+  ov.appendChild(el)}
+ return el}
+function showIndicator(kind){
+ var el=indicator();if(!el)return;
+ el.querySelector('.txt').textContent=str(kind||'re');
+ el.querySelector('.spin').style.display=(kind==='poor')?'none':'';
+ el.classList.add('show')}
+function hideIndicator(){var el=$('callReconnecting');
+ if(el)el.classList.remove('show')}
+/* --- session state --- */
+var session=null; /* {remoteUid,video,caller,connected,attempts} */
+var intentionalEnd=false,suppressHide=false;
+var reconnectTimer=null,qualityTimer=null,poorTimer=null;
+function clearTimers(){[reconnectTimer,qualityTimer,poorTimer]
+ .forEach(function(x){if(x)clearTimeout(x);if(x)clearInterval(x)});
+ reconnectTimer=qualityTimer=poorTimer=null}
+function ensurePeer(){
+ if(!me)return;
+ if(!peer||peer.destroyed){initPeer();return}
+ if(peer.disconnected&&peer.reconnect){try{peer.reconnect()}catch(e){}}}
+/* --- PeerJS with STUN + candidate pool, pre-warmed on enterApp --- */
+initPeer=function(){
+ if(peer&&!peer.destroyed){ensurePeer();return}
+ peer=new Peer('maya-'+me.uid,{debug:0,config:{
+  iceServers:ICE_SERVERS,iceCandidatePoolSize:4,
+  sdpSemantics:'unified-plan',bundlePolicy:'max-bundle',
+  rtcpMuxPolicy:'require'}});
+ peer.on('open',function(){});
+ peer.on('disconnected',function(){
+  /* signaling dropped: reconnect so calls can be (re)placed */
+  setTimeout(ensurePeer,600)});
+ peer.on('call',function(call){
+  var md=call.metadata||{};
+  if(md.reconnect&&session&&!intentionalEnd&&
+     md.uid===session.remoteUid&&myStream){
+   /* silent re-answer of a reconnect redial: no ring, no new UI */
+   suppressHide=true;
+   try{call.answer(myStream)}catch(e){}
+   bindCall(call,!!md.video);
+   showIndicator('re');
+   setTimeout(function(){suppressHide=false},1500);
+   return}
+  if(currentCall){showCallWaiting(call);return}
+  incomingCallObj=call;
+  showCallOverlay({name:md.name||'Maya',photo:md.photo||'',uid:md.uid},
+   t('incomingCall'),true,!!md.video);
+  if(!mutedUntil('call'))playTone(pref('callTone','signature'),true);
+  if(navigator.vibrate)navigator.vibrate([400,200,400,200,400]);
+  if(window.Notification&&Notification.permission==='granted')
+   new Notification('Maya',{body:(md.name||'')+' · '+t('incomingCall')})});
+ peer.on('error',function(e){console.log('peer',e.type);
+  if(e.type==='network'||e.type==='server-error'||
+     e.type==='socket-error'||e.type==='socket-closed')
+   setTimeout(ensurePeer,1200)})};
+/* pre-warm signaling as soon as the app opens */
+var _enterStab=enterApp;
+enterApp=function(){var r=_enterStab();
+ try{ensurePeer()}catch(e){}return r};
+window.addEventListener('online',ensurePeer);
+document.addEventListener('visibilitychange',function(){
+ if(!document.hidden)ensurePeer()});
+/* --- faster media: sensible capture size + audio processing --- */
+var _getMedia=getMedia;
+getMedia=function(video){
+ return navigator.mediaDevices.getUserMedia({
+  audio:{echoCancellation:true,noiseSuppression:true,
+   autoGainControl:true},
+  video:video?{width:{ideal:960,max:1280},
+   height:{ideal:540,max:720},frameRate:{ideal:30,max:30},
+   facingMode:'user'}:false})};
+/* --- adaptive quality from getStats --- */
+var LEVELS=[
+ {bitrate:900000,scale:1,fps:30},
+ {bitrate:450000,scale:1.5,fps:24},
+ {bitrate:180000,scale:2,fps:15},
+ {bitrate:80000,scale:3,fps:10}];
+var curLevel=0,lastStats=null;
+async function applyLevel(pc,level){
+ curLevel=level;
+ try{
+  var senders=pc.getSenders();
+  for(var i=0;i<senders.length;i++){
+   var s=senders[i];if(!s.track)continue;
+   var params=s.getParameters();
+   if(!params.encodings||!params.encodings.length)
+    params.encodings=[{}];
+   if(s.track.kind==='video'){
+    params.encodings[0].maxBitrate=LEVELS[level].bitrate;
+    params.encodings[0].maxFramerate=LEVELS[level].fps;
+    params.encodings[0].scaleResolutionDownBy=LEVELS[level].scale;
+    params.degradationPreference='maintain-framerate'}
+   else if(s.track.kind==='audio'){
+    params.encodings[0].maxBitrate=level>=2?24000:40000}
+   await s.setParameters(params)}
+ }catch(e){}}
+async function checkQuality(call){
+ var pc=call&&call.peerConnection;
+ if(!pc||pc.connectionState!=='connected')return;
+ try{
+  var stats=await pc.getStats(),rtt=null,avail=null,loss=0,jitter=0;
+  stats.forEach(function(r){
+   if(r.type==='candidate-pair'&&(r.nominated||r.selected)){
+    if(r.currentRoundTripTime!=null)rtt=r.currentRoundTripTime*1000;
+    if(r.availableOutgoingBitrate!=null)
+     avail=r.availableOutgoingBitrate}
+   if(r.type==='remote-inbound-rtp'&&r.kind==='video'){
+    if(r.fractionLost!=null)loss=Math.max(loss,r.fractionLost);
+    if(r.jitter!=null)jitter=Math.max(jitter,r.jitter*1000);
+    if(r.roundTripTime!=null&&rtt==null)rtt=r.roundTripTime*1000}
+   if(r.type==='inbound-rtp'&&r.kind==='video'&&
+      r.packetsLost!=null&&r.packetsReceived){
+    var tot=r.packetsLost+r.packetsReceived;
+    if(tot>0)loss=Math.max(loss,r.packetsLost/tot)}});
+  var level=0;
+  if((avail!=null&&avail<140000)||loss>0.12||(rtt!=null&&rtt>700))
+   level=3;
+  else if((avail!=null&&avail<320000)||loss>0.06||
+      (rtt!=null&&rtt>450)||jitter>90)level=2;
+  else if((avail!=null&&avail<650000)||loss>0.025||
+      (rtt!=null&&rtt>280)||jitter>50)level=1;
+  /* step down fast, step up slowly (one level per check) */
+  var next=level>curLevel?level:Math.max(level,curLevel-1);
+  if(next!==curLevel)await applyLevel(pc,next);
+  if(curLevel>=2&&session&&session.connected){
+   showIndicator('poor');
+   if(poorTimer)clearTimeout(poorTimer);
+   poorTimer=setTimeout(function(){
+    if(curLevel<2)hideIndicator()},3500)}
+ }catch(e){}}
+/* --- reconnect: ICE restart first, caller redials if needed --- */
+function scheduleReconnect(call,delay){
+ if(intentionalEnd||!session||!session.connected)return;
+ showIndicator('re');
+ if(reconnectTimer)return;
+ reconnectTimer=setTimeout(function(){
+  reconnectTimer=null;attemptReconnect(call)},delay||2500)}
+function attemptReconnect(oldCall){
+ if(intentionalEnd||!session||!myStream)return;
+ var pc=oldCall&&oldCall.peerConnection;
+ if(pc&&(pc.iceConnectionState==='connected'||
+    pc.iceConnectionState==='completed')){hideIndicator();return}
+ /* 1) ICE restart on the existing connection */
+ if(pc&&pc.restartIce){try{pc.restartIce()}catch(e){}}
+ if(!session.caller){
+  /* callee waits for caller's redial (auto-answered above) */
+  scheduleReconnect(oldCall,6000);return}
+ if(session.attempts>=5){return}
+ session.attempts++;
+ var wait=Math.min(1000*Math.pow(2,session.attempts-1),15000);
+ reconnectTimer=setTimeout(function(){
+  reconnectTimer=null;
+  if(intentionalEnd||!session||!myStream)return;
+  var pc2=currentCall&&currentCall.peerConnection;
+  if(pc2&&(pc2.iceConnectionState==='connected'||
+     pc2.iceConnectionState==='completed')){hideIndicator();return}
+  ensurePeer();
+  var place=function(){
+   if(intentionalEnd||!session||!myStream)return;
+   suppressHide=true;
+   var nc=peer.call('maya-'+session.remoteUid,myStream,
+    {metadata:{uid:me.uid,name:myProfile.name,
+     photo:myProfile.photo||'',video:session.video,
+     reconnect:true}});
+   if(nc){bindCall(nc,session.video)}
+   setTimeout(function(){suppressHide=false},1500);
+   scheduleReconnect(nc||oldCall,7000)};
+  if(peer&&peer.open)place();
+  else if(peer)peer.once('open',place);
+ },wait)}
+function watchConnection(call){
+ var pc=call&&call.peerConnection;
+ if(!pc||call._mayaWatched)return;
+ call._mayaWatched=true;
+ pc.addEventListener('iceconnectionstatechange',function(){
+  var st=pc.iceConnectionState;
+  if(st==='connected'||st==='completed'){
+   if(session)session.attempts=0;
+   if(reconnectTimer){clearTimeout(reconnectTimer);
+    reconnectTimer=null}
+   hideIndicator();
+   if(qualityTimer)clearInterval(qualityTimer);
+   applyLevel(pc,curLevel);
+   qualityTimer=setInterval(function(){
+    if(currentCall===call)checkQuality(call)},3000);
+   checkQuality(call)}
+  else if(st==='disconnected'){
+   if(session&&session.connected)scheduleReconnect(call,3500)}
+  else if(st==='failed'){
+   if(session&&session.connected)scheduleReconnect(call,300)}});
+ pc.addEventListener('connectionstatechange',function(){
+  if(pc.connectionState==='failed'&&session&&session.connected)
+   scheduleReconnect(call,300)})}
+/* --- wrap call lifecycle --- */
+var _bindStab=bindCall;
+bindCall=function(call,video){
+ _bindStab(call,video);
+ var md=call.metadata||{};
+ var remoteUid=(call.peer||'').replace(/^maya-/,'')||md.uid;
+ var caller=!!(me&&md.uid===me.uid);
+ if(!session||session.remoteUid!==remoteUid||intentionalEnd){
+  session={remoteUid:remoteUid,video:!!video,caller:caller,
+   connected:false,attempts:0};
+  intentionalEnd=false;curLevel=0}
+ else{session.video=!!video}
+ watchConnection(call);
+ /* peerConnection may appear a tick later */
+ setTimeout(function(){watchConnection(call)},400);
+ call.on('stream',function(){
+  if(session){session.connected=true;session.attempts=0}
+  hideIndicator();
+  watchConnection(call)})};
+var _endStab=endCall;
+endCall=function(){intentionalEnd=true;session=null;
+ clearTimers();hideIndicator();_endStab()};
+var _hideStab=hideCallOverlay;
+hideCallOverlay=function(){
+ if(suppressHide&&session&&!intentionalEnd){
+  /* reconnect swap: keep overlay + local stream alive */
+  return}
+ session=null;clearTimers();hideIndicator();_hideStab()};
+var _startStab=startCall;
+startCall=function(u,video){
+ intentionalEnd=false;ensurePeer();
+ return _startStab(u,video)};
+/* expose for smoke tests */
+window._mayaStability={ICE_SERVERS:ICE_SERVERS,LEVELS:LEVELS,
+ showIndicator:showIndicator,hideIndicator:hideIndicator,
+ getSession:function(){return session},
+ getLevel:function(){return curLevel}};
+})();
+</script>
 </body></html>
