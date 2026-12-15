@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "968927985313",
+    "project_id": "maya-calling-app",
+    "storage_bucket": "maya-calling-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:968927985313:android:6cdfda3cb172de7fc77ae0",
+        "android_client_info": {
+          "package_name": "com.jobayer.maya"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "968927985313-udc664nrmb23ibd6af4nb14b7q8id6fa.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAuFYXxlb9MPTLbocO-plPqdAOlXoKtM-0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "968927985313-udc664nrmb23ibd6af4nb14b7q8id6fa.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
