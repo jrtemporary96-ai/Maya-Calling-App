@@ -314,6 +314,8 @@ body.light .switch:not(.on){background:#c3cede}
 var EMAILJS_PUBLIC_KEY = "6za2c7kPYNOEiTzRw";
 var EMAILJS_SERVICE_ID = "service_iapay4l";
 var EMAILJS_TEMPLATE_ID = "template_uet2l2v";
+/* === PUSH WORKER: Cloudflare Worker link ekhane bosao (PUSH-SETUP.txt dekho). Khali thakle push pathano hobe na. === */
+var WORKER_URL = "";
 /* ===================================================== */
 var firebaseConfig={apiKey:"AIzaSyBGEHJwhXz2kc-VjO-2kk-k2hkujqwgvKc",authDomain:"maya-calling-app.firebaseapp.com",projectId:"maya-calling-app",messagingSenderId:"968927985313",appId:"1:968927985313:web:0026874f400f97dec77ae0"};
 firebase.initializeApp(firebaseConfig);
@@ -966,6 +968,7 @@ async function sendPayload(p){if(chatWith&&(myProfile.blocked||[]).indexOf(chatW
  if(chatWith&&chatWith.official)upd.lastPreview=previewText(p);
  members.forEach(function(u){if(u!==me.uid)upd['unread.'+u]=firebase.firestore.FieldValue.increment(1)});
  db.collection('chats').doc(id).set(upd,{merge:true}).catch(function(){});
+ members.forEach(function(u){if(u!==me.uid&&u!==MAYA_UID)notifyPush(u,'message',groupChat?id:'')});
  if(chatWith&&chatWith.official){
   db.collection('support').add({from:me.uid,username:myProfile.username,message:p.type==='text'?p.text:previewText(p),ts:ts,via:'maya_chat'}).catch(function(){});
   if(!mayaThanksSent){mayaThanksSent=true;
@@ -1298,6 +1301,7 @@ async function startCall(u,video){if(!u||!u.uid)return;
   showCallOverlay(u,t('calling'),false,video);
   var ref=await db.collection('calls').add({from:me.uid,fromName:myProfile.name,to:u.uid,toName:u.name,video:video,status:'calling',ts:Date.now()});
   callDocId=ref.id;
+  notifyPush(u.uid,'call');
   var doCall=function(){currentCall=peer.call('maya-'+u.uid,myStream,{metadata:{uid:me.uid,name:myProfile.name,photo:myProfile.photo||'',video:video}});
    if(!currentCall){toast(t('noAnswer'));return}
    bindCall(currentCall,video);
@@ -2837,6 +2841,7 @@ async function sendPayloadTo(members,p,id){
  var upd={lastTs:ts,lastFrom:me.uid,lastEncFor:encFor};
  members.forEach(function(u){if(u!==me.uid)upd['unread.'+u]=firebase.firestore.FieldValue.increment(1)});
  db.collection('chats').doc(id).set(upd,{merge:true}).catch(function(){});
+ members.forEach(function(u){if(u!==me.uid&&u!==MAYA_UID)notifyPush(u,'message',members.length>2?id:'')});
  return true}
 var _schedBusy=false;
 async function checkScheduledMsgs(){if(_schedBusy||!me||!myProfile)return;_schedBusy=true;
@@ -4602,5 +4607,94 @@ fillChunkMedia=function(el,m,p,time,sender){
    if(tm)el.insertBefore(cap,tm);else el.appendChild(cap)};
   addCap();
   new MutationObserver(addCap).observe(el,{childList:true})}};
+</script>
+
+<script>
+/* ===== FCM push (Capacitor APK only; no-op in browser) =====
+   Registers for push when running inside the Maya APK, saves the
+   token to users/{uid}.fcmToken, and routes notification taps.
+   Sending is done by push-worker.js (Cloudflare Worker) via
+   notifyPush() below; see PUSH-SETUP.txt. Push data keys:
+   type=message|call, fromUid=<sender uid>, groupId=<group chat id>. */
+var mayaPushStarted=false,pendingPushData=null;
+/* Ask the Cloudflare Worker to push a generic notification to the
+   other phone (app may be closed). No message text is sent.
+   Does nothing until WORKER_URL is filled in above. */
+async function notifyPush(toUid,type,groupId){
+ try{
+  if(!WORKER_URL||!me||!toUid||toUid===me.uid)return;
+  var user=firebase.auth().currentUser;if(!user)return;
+  var idToken=await user.getIdToken();
+  await fetch(WORKER_URL,{method:'POST',
+   headers:{'content-type':'application/json',
+    'authorization':'Bearer '+idToken},
+   body:JSON.stringify({toUid:toUid,type:type||'message',
+    fromUid:me.uid,groupId:groupId||''})});
+ }catch(e){}}
+function mayaPushPlugin(){
+ try{
+  var C=window.Capacitor;if(!C)return null;
+  var native=C.isNativePlatform?C.isNativePlatform():
+   (C.getPlatform&&C.getPlatform()!=='web');
+  if(!native)return null;
+  if(C.Plugins&&C.Plugins.PushNotifications)
+   return C.Plugins.PushNotifications;
+  if(C.registerPlugin)return C.registerPlugin('PushNotifications');
+ }catch(e){}
+ return null}
+async function saveFcmToken(token){
+ if(!token||!me)return;
+ try{await db.collection('users').doc(me.uid).set(
+  {fcmToken:token,fcmPlatform:'android',
+   fcmTokenUpdatedAt:Date.now()},{merge:true});
+  if(myProfile)myProfile.fcmToken=token}catch(e){}}
+async function handlePushData(data){
+ if(!data)return;
+ if(!me||!myProfile){pendingPushData=data;return}
+ try{
+  if(data.groupId){
+   var g=(typeof groupsCache!=='undefined'?groupsCache:[])
+    .filter(function(x){return x.id===data.groupId})[0];
+   if(!g){var gd=await db.collection('chats').doc(data.groupId).get();
+    if(gd.exists){g=gd.data();g.id=data.groupId}}
+   if(g){switchTab('groups');openGroupChat(g);return}}
+  if(data.fromUid&&data.fromUid!==me.uid){
+   var u=(typeof friendsCache!=='undefined'?friendsCache:[])
+    .filter(function(x){return x.uid===data.fromUid})[0];
+   if(!u){var ud=await db.collection('users').doc(data.fromUid).get();
+    if(ud.exists){u=ud.data();u.uid=data.fromUid}}
+   if(u){switchTab('chats');openChat(u);return}}
+  switchTab(data.type==='call'?'calls':'chats');
+ }catch(e){try{switchTab('chats')}catch(_){}}}
+async function initMayaPush(){
+ if(mayaPushStarted)return;
+ var Push=mayaPushPlugin();if(!Push)return;
+ mayaPushStarted=true;
+ try{
+  await Push.addListener('registration',function(tok){
+   saveFcmToken(tok&&tok.value)});
+  await Push.addListener('registrationError',function(err){
+   console.warn('Maya push registration error',err)});
+  await Push.addListener('pushNotificationReceived',function(n){
+   /* App already open: in-app listeners ring/show the chat, so
+      only a gentle toast here, no duplicate ringtone. */
+   var title=(n&&n.title)||'Maya';
+   var body=(n&&n.body)||'';
+   if(body)toast(title+': '+body)});
+  await Push.addListener('pushNotificationActionPerformed',
+   function(action){
+    handlePushData(action&&action.notification&&
+     action.notification.data)});
+  var perm=await Push.checkPermissions();
+  if(perm.receive==='prompt'||perm.receive==='prompt-with-rationale')
+   perm=await Push.requestPermissions();
+  if(perm.receive==='granted')await Push.register();
+ }catch(e){console.warn('Maya push init failed',e)}}
+var _enterAppPush=enterApp;
+enterApp=function(){var r=_enterAppPush();
+ setTimeout(function(){initMayaPush();
+  if(pendingPushData){var d=pendingPushData;
+   pendingPushData=null;handlePushData(d)}},900);
+ return r};
 </script>
 </body></html>
