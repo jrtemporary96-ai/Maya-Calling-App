@@ -1,4 +1,11 @@
 name: Build Maya APK
+# Fixed signing: add repo secrets MAYA_KEYSTORE_BASE64,
+# MAYA_KEYSTORE_PASSWORD, MAYA_KEY_ALIAS, MAYA_KEY_PASSWORD
+# (see SIGNING-SETUP.txt). With them every APK is signed with the
+# same key and installs over the old app. Without them the build
+# still works but the signature changes each time.
+permissions:
+  contents: write
 on:
   workflow_dispatch:
   push:
@@ -29,7 +36,9 @@ jobs:
           # uses a kotlin() Gradle DSL block that the generated Android
           # template does not provide, failing the build. Matching v6
           # core/android/cli/plugins are mutually compatible.
-          npm install @capacitor/core@6 @capacitor/android@6 @capacitor/push-notifications@6 @capacitor/filesystem@6
+          # @capacitor/app provides the native backButton event; without it
+          # Android back exits the app instead of closing the top layer.
+          npm install @capacitor/core@6 @capacitor/android@6 @capacitor/app@6 @capacitor/push-notifications@6 @capacitor/filesystem@6
           npm install -D @capacitor/cli@6
           npx cap init "Maya" com.jobayer.maya --web-dir www
           cat > capacitor.config.json <<'JSON'
@@ -130,7 +139,55 @@ jobs:
               for name in ('ic_launcher.png','ic_launcher_round.png','ic_launcher_foreground.png'):
                   im.resize((s,s),Image.LANCZOS).save(os.path.join(folder,name))
           PY
+      - name: Version, splash background and fixed signing key
+        env:
+          MAYA_KEYSTORE_BASE64: ${{ secrets.MAYA_KEYSTORE_BASE64 }}
+          MAYA_KEYSTORE_PASSWORD: ${{ secrets.MAYA_KEYSTORE_PASSWORD }}
+          MAYA_KEY_ALIAS: ${{ secrets.MAYA_KEY_ALIAS }}
+          MAYA_KEY_PASSWORD: ${{ secrets.MAYA_KEY_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import os, re, base64
+          # versionCode/versionName (keep in step with version.json)
+          g='android/app/build.gradle'; s=open(g).read()
+          s=re.sub(r'versionCode \d+','versionCode 31',s)
+          s=re.sub(r'versionName "[^"]*"','versionName "3.1"',s)
+          # fixed signing from secrets, if provided
+          b64=os.environ.get('MAYA_KEYSTORE_BASE64','').strip()
+          if b64:
+              open('android/app/maya.keystore','wb').write(base64.b64decode(b64))
+              if 'mayaSigning' not in s:
+                  sign='''
+              signingConfigs {
+                  mayaSigning {
+                      storeFile file("maya.keystore")
+                      storePassword System.getenv("MAYA_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("MAYA_KEY_ALIAS")
+                      keyPassword System.getenv("MAYA_KEY_PASSWORD")
+                  }
+              }
+          '''
+                  s=s.replace('buildTypes {',sign+'    buildTypes {',1)
+                  s=re.sub(r'(debug \{)',r'\1\n            signingConfig signingConfigs.mayaSigning',s,count=1)
+                  s=re.sub(r'(release \{)',r'\1\n            signingConfig signingConfigs.mayaSigning',s,count=1)
+              print('fixed signing key applied')
+          else:
+              print('WARNING: no MAYA_KEYSTORE_BASE64 secret; APK signature will change each build. See SIGNING-SETUP.txt')
+          open(g,'w').write(s)
+          # native splash background matches app bg (single splash feel)
+          for root,_,files in os.walk('android/app/src/main/res'):
+              for fn in files:
+                  if fn=='styles.xml':
+                      fp=os.path.join(root,fn); x=open(fp).read()
+                      if 'windowSplashScreenBackground' not in x:
+                          x=x.replace('</style>','<item name="android:windowSplashScreenBackground">#0b1220</item></style>',1)
+                          open(fp,'w').write(x); print('splash bg',fp)
+          PY
       - name: Build APK
+        env:
+          MAYA_KEYSTORE_PASSWORD: ${{ secrets.MAYA_KEYSTORE_PASSWORD }}
+          MAYA_KEY_ALIAS: ${{ secrets.MAYA_KEY_ALIAS }}
+          MAYA_KEY_PASSWORD: ${{ secrets.MAYA_KEY_PASSWORD }}
         run: |
           cd android
           chmod +x gradlew
@@ -140,3 +197,10 @@ jobs:
         with:
           name: Maya-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Publish APK for in-app update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk Maya.apk
+          gh release view maya-apk >/dev/null 2>&1 || gh release create maya-apk --title "Maya APK" --notes "Latest Maya APK for in-app update."
+          gh release upload maya-apk Maya.apk --clobber
