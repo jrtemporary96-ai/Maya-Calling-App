@@ -3455,6 +3455,9 @@ postStory=async function(type,data,extra){extra=extra||{};
  if(extra.bg)doc.bg=extra.bg;
  if(extra.stickers)doc.stickers=extra.stickers;
  if(extra.font)doc.font=extra.font;
+ if(extra.textScale)doc.textScale=extra.textScale;
+ if(extra.textX!=null)doc.textX=extra.textX;
+ if(extra.textY!=null)doc.textY=extra.textY;
  await db.collection('stories').add(doc);toast('✓')};
 function blobToStatus(blob,extra){var r=new FileReader();
  r.onload=function(){postStory('image',r.result,extra||{})};
@@ -3521,9 +3524,10 @@ function buildCamUI(){var ov=$('camOverlay');ov.style.display='flex';
   mayaCam.flash=!mayaCam.flash;
   this.classList.toggle('on',mayaCam.flash);applyFlash()};
  ctl.querySelector('#camTimerBtn').onclick=function(){
-  mayaCam.timer=mayaCam.timer===0?3:mayaCam.timer===3?10:0;
+  var seq=[30,50,60,0],ix=seq.indexOf(mayaCam.timer);
+  mayaCam.timer=seq[(ix+1)%seq.length];
   this.classList.toggle('on',mayaCam.timer>0);
-  toast(t('timer')+': '+(mayaCam.timer?mayaCam.timer+'s':'Off'))};
+  this.innerHTML=ic('clock',19)+(mayaCam.timer?'<small>'+mayaCam.timer+'s</small>':'<small>Off</small>')};
  ctl.querySelector('#camFlipBtn').onclick=async function(){
   mayaCam.facing=mayaCam.facing==='environment'?'user':'environment';
   try{await startMayaStream()}catch(e){toast(e.message)}};
@@ -4799,6 +4803,8 @@ popMenu=function(anchor,items){_popMenuFix(anchor,items);
 /* ---- back navigation: Capacitor App if present, else WebView history ---- */
 var mayaUseHistory=true;
 function mayaLayerOpen(){
+ if($('callOverlay')&&$('callOverlay').style.display==='flex')return'call';
+ if($('viewOnceOverlay')&&$('viewOnceOverlay').style.display==='flex')return'viewOnce';
  if($('dialogWrap')&&$('dialogWrap').style.display!=='none'&&$('dialogWrap').style.display!=='')return'dialog';
  if($('popMenu'))return'menu';
  var ed=$('edOverlay');if(ed&&ed.style.display==='flex')return'editor';
@@ -4813,6 +4819,10 @@ function mayaLayerOpen(){
  return null}
 function mayaHandleBack(){
  var layer=mayaLayerOpen();
+ if(layer==='call'){if(typeof incomingCallObj!=='undefined'&&incomingCallObj&&!currentCall){try{incomingCallObj.close()}catch(e){}}
+  if(typeof endCall==='function')endCall();return true}
+ if(layer==='viewOnce'){var vo=$('viewOnceOverlay').querySelector('#voClose');
+  if(vo)vo.click();else $('viewOnceOverlay').style.display='none';return true}
  if(layer==='dialog'){closeDialog();return true}
  if(layer==='menu'){closeMenus();return true}
  if(layer==='editor'){if(typeof closeEd==='function')closeEd();else $('edOverlay').style.display='none';return true}
@@ -5153,22 +5163,30 @@ function mayaEmailChangePopup(){
     closeDialog();toast(t('emailChanged'))}catch(e){toast(e.message)}}}
  stage1()}
 var _openAccountFix=openAccount;
-openAccount=function(){_openAccountFix();
- var body=$('pageBody');if(!body)return;
+function mayaInjectAccount(body){
+ if(!body)return;
+ body.querySelectorAll('[data-acct-fix]').forEach(function(x){x.remove()});
+ body.querySelectorAll('.inlineBox').forEach(function(x){
+  if(x.querySelector('#emSend1')||x.textContent.indexOf(t('codeToOld'))>=0)x.remove()});
+ var delRow=null;
  body.querySelectorAll('.menuItem').forEach(function(row){
   var b=row.querySelector('b');if(!b)return;
   if(b.textContent===t('username'))row.remove();
-  if(b.textContent===t('emailAddress'))row.onclick=mayaEmailChangePopup});
- var delRow=null;
- body.querySelectorAll('.menuItem').forEach(function(row){
-  var b=row.querySelector('b');if(b&&b.textContent===t('deleteAccount'))delRow=row});
- var sec=document.createElement('div');sec.className='secTitle';sec.textContent=t('securityCheckup');
+  if(b.textContent===t('emailAddress'))row.onclick=mayaEmailChangePopup;
+  if(b.textContent===t('deleteAccount'))delRow=row});
+ var sec=document.createElement('div');sec.className='secTitle';
+ sec.textContent=t('securityCheckup');sec.setAttribute('data-acct-fix','1');
  var rows=[sec,
   menuRow('screen',t('activeSessions'),'',openSessionsPage),
   menuRow('clock',t('loginHistory'),'',openLoginHistory),
   menuRow('shield',t('securityCheckup'),'',openSecurityCheckup)];
- rows.forEach(function(r){if(delRow)body.insertBefore(r,delRow);else body.appendChild(r)})};
-
+ rows.forEach(function(r){r.setAttribute('data-acct-fix','1');
+  if(delRow)body.insertBefore(r,delRow);else body.appendChild(r)})}
+openAccount=function(){
+ var realOpenPage=openPage;
+ openPage=function(title,fn){openPage=realOpenPage;
+  realOpenPage(title,function(body){fn(body);mayaInjectAccount(body)})};
+ try{_openAccountFix()}finally{openPage=realOpenPage}};
 /* ---- friend profile image centered ---- */
 var _openProfileFix=openProfile;
 openProfile=function(u){_openProfileFix(u);
@@ -5418,7 +5436,8 @@ viewStatusList=function(list,u){
    if(s.type==='music'&&s.music&&s.music.key)playTone(s.music.key,false)}
   else{body.style.background=s.bg||'#16233a';
    body.innerHTML='<div class="stText" style="font-family:'+esc(s.font||'system-ui')+
-    ';transform:scale('+(s.textScale||1)+')">'+esc(s.text||'')+'</div>'}
+    ';position:absolute;left:'+((s.textX!=null?s.textX:.5)*100)+'%;top:'+((s.textY!=null?s.textY:.5)*100)+
+    '%;width:92%;transform:translate(-50%,-50%) scale('+(s.textScale||1)+')">'+esc(s.text||'')+'</div>'}
   (s.stickers||[]).forEach(function(st){var d=document.createElement('div');
    d.className='stSticker';
    d.style.left=(st.x*100)+'%';d.style.top=(st.y*100)+'%';
@@ -5896,6 +5915,175 @@ window._mayaStability={ICE_SERVERS:ICE_SERVERS,LEVELS:LEVELS,
  showIndicator:showIndicator,hideIndicator:hideIndicator,
  getSession:function(){return session},
  getLevel:function(){return curLevel}};
+})();
+</script>
+<style>
+#camTimerBtn{flex-direction:column;gap:0;line-height:1}
+#camTimerBtn small{font-size:10px;font-weight:700}
+#tsText{touch-action:none}
+</style>
+<script>
+/* ===== remaining notes: back, single splash, update, text-status gestures ===== */
+(function(){
+/* translations */
+var U={en:{checkUpdate:'Check for update',updateAvail:'Update available',updateNow:'Download update',upToDate:'Maya is up to date',downloadingUpdate:'Downloading update',updateFailed:'Could not check for update',newVersion:'A new version of Maya is ready.'},
+bn:{checkUpdate:'আপডেট আছে কিনা দেখুন',updateAvail:'আপডেট পাওয়া গেছে',updateNow:'আপডেট ডাউনলোড করুন',upToDate:'মায়া আপডেট করা আছে',downloadingUpdate:'আপডেট ডাউনলোড হচ্ছে',updateFailed:'আপডেট দেখা যায়নি',newVersion:'মায়ার নতুন সংস্করণ তৈরি।'},
+hi:{checkUpdate:'अपडेट देखें',updateAvail:'अपडेट उपलब्ध है',updateNow:'अपडेट डाउनलोड करें',upToDate:'माया अपडेट है',downloadingUpdate:'अपडेट डाउनलोड हो रहा है',updateFailed:'अपडेट नहीं देखा जा सका',newVersion:'माया का नया संस्करण तैयार है।'},
+ar:{checkUpdate:'التحقق من التحديث',updateAvail:'يتوفر تحديث',updateNow:'تنزيل التحديث',upToDate:'مايا محدّث',downloadingUpdate:'جارٍ تنزيل التحديث',updateFailed:'تعذر التحقق من التحديث',newVersion:'إصدار جديد من مايا جاهز.'}};
+Object.keys(U).forEach(function(k){if(T[k])Object.assign(T[k],U[k])});
+
+/* single splash: in the APK the native splash is the only one;
+   the grey web splash stays for browser use only */
+try{if(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform()){
+ var sp=document.getElementById('splash');if(sp)sp.style.display='none'}}catch(e){}
+
+/* Android back button: register reliably even if the Capacitor
+   bridge arrives after this script first runs */
+var backBound=false;
+function bindBack(){
+ if(backBound)return;
+ try{var Cap=window.Capacitor;
+  if(Cap&&Cap.Plugins&&Cap.Plugins.App&&Cap.Plugins.App.addListener){
+   backBound=true;
+   Cap.Plugins.App.addListener('backButton',function(){
+    if(window.mayaHandleBack&&mayaHandleBack())return;
+    if(Cap.Plugins.App.exitApp)Cap.Plugins.App.exitApp()})}
+ }catch(e){}}
+bindBack();
+document.addEventListener('DOMContentLoaded',bindBack);
+[300,1000,2500,5000].forEach(function(ms){setTimeout(bindBack,ms)});
+
+/* ---- in-app update check / download ---- */
+var APP_VERSION_CODE=31;
+var UPDATE_INFO_URL='https://jrtemporary96-ai.github.io/Maya-Calling-App/version.json';
+async function mayaCheckUpdate(manual){
+ try{
+  var r=await fetch(UPDATE_INFO_URL+'?t='+Date.now(),{cache:'no-store'});
+  if(!r.ok)throw new Error('http '+r.status);
+  var info=await r.json();
+  if(info&&info.versionCode>APP_VERSION_CODE&&info.apkUrl){
+   showDialog('<h3>'+esc(t('updateAvail'))+'</h3><p>'+esc(t('newVersion'))+
+    (info.versionName?' ('+esc(info.versionName)+')':'')+'</p>'+
+    '<div id="updProg" style="color:var(--muted);margin-top:8px"></div>'+
+    '<div class="btns"><button class="smallGhost" onclick="closeDialog()">'+t('cancel')+'</button>'+
+    '<button class="smallBtn" id="updGo">'+esc(t('updateNow'))+'</button></div>');
+   var go=document.getElementById('updGo');
+   if(go)go.onclick=function(){mayaDownloadUpdate(info.apkUrl)};
+   return true}
+  if(manual)toast(t('upToDate'));
+  return false;
+ }catch(e){if(manual)toast(t('updateFailed'));return false}}
+async function mayaDownloadUpdate(url){
+ var prog=document.getElementById('updProg');
+ try{
+  var r=await fetch(url);
+  if(!r.ok||!r.body)throw new Error('download');
+  var total=+r.headers.get('Content-Length')||0,got=0,chunks=[];
+  var reader=r.body.getReader();
+  while(true){var part=await reader.read();if(part.done)break;
+   chunks.push(part.value);got+=part.value.length;
+   if(prog)prog.textContent=t('downloadingUpdate')+(total?' '+Math.round(got/total*100)+'%':'…')}
+  var blob=new Blob(chunks,{type:'application/vnd.android.package-archive'});
+  var a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download='Maya.apk';document.body.appendChild(a);a.click();a.remove();
+  setTimeout(function(){URL.revokeObjectURL(a.href)},60000);
+ }catch(e){
+  /* fallback: direct download link (no GitHub page shown) */
+  var a2=document.createElement('a');a2.href=url;a2.download='Maya.apk';
+  document.body.appendChild(a2);a2.click();a2.remove()}}
+window.mayaCheckUpdate=mayaCheckUpdate;
+/* About page gets the update row (render-aware, stays after back) */
+var _openAboutPrev=openAbout;
+openAbout=function(){
+ var realOpenPage=openPage;
+ openPage=function(title,fn){openPage=realOpenPage;
+  realOpenPage(title,function(body){fn(body);
+   if(body.querySelector('[data-upd-row]'))return;
+   var row=menuRow('data',t('checkUpdate'),'Version 3.1',function(){mayaCheckUpdate(true)});
+   row.setAttribute('data-upd-row','1');body.appendChild(row)})};
+ try{_openAboutPrev()}finally{openPage=realOpenPage}};
+/* quiet auto-check once after entering the app */
+var _enterUpd=enterApp;
+enterApp=function(){var r=_enterUpd();
+ setTimeout(function(){mayaCheckUpdate(false)},4000);return r};
+
+/* ---- text status: drag + pinch for text, emoji, sticker, time ---- */
+function parsePct(v,dflt){var n=parseFloat(v);return isNaN(n)?dflt:n/100}
+function enhanceGesture(el,isText){
+ if(!el||el._mayaGesture)return;
+ /* clone to strip older drag handlers so gestures do not double-fire */
+ var clone=el.cloneNode(true);
+ if(isText)clone.value=el.value;
+ el.replaceWith(clone);el=clone;el._mayaGesture=true;
+ var stage=el.closest('#tsStage');if(!stage)return;
+ if(isText){
+  el.style.position='absolute';el.style.left='50%';el.style.top='50%';
+  el.dataset.x='.5';el.dataset.y='.5';el.dataset.scale='1';
+  el.style.transform='translate(-50%,-50%) scale(1)'}
+ var pts={},startDist=0,startScale=1,startFont=34,moved=false,downAt=0;
+ function applyText(){el.style.left=(+el.dataset.x*100)+'%';
+  el.style.top=(+el.dataset.y*100)+'%';
+  el.style.transform='translate(-50%,-50%) scale('+el.dataset.scale+')'}
+ el.addEventListener('pointerdown',function(e){
+  e.stopPropagation();
+  try{el.setPointerCapture(e.pointerId)}catch(err){}
+  pts[e.pointerId]={x:e.clientX,y:e.clientY};moved=false;downAt=Date.now();
+  var ids=Object.keys(pts);
+  if(ids.length===2){
+   startDist=Math.hypot(pts[ids[0]].x-pts[ids[1]].x,pts[ids[0]].y-pts[ids[1]].y);
+   startScale=isText?+el.dataset.scale:1;
+   startFont=parseFloat(getComputedStyle(el).fontSize)||34;
+   if(isText)el.blur()}});
+ el.addEventListener('pointermove',function(e){
+  if(!pts[e.pointerId])return;e.stopPropagation();
+  var prev=pts[e.pointerId];pts[e.pointerId]={x:e.clientX,y:e.clientY};
+  var ids=Object.keys(pts),r=stage.getBoundingClientRect();
+  if(ids.length===2&&startDist>0){
+   var d=Math.hypot(pts[ids[0]].x-pts[ids[1]].x,pts[ids[0]].y-pts[ids[1]].y);
+   moved=true;
+   if(isText){el.dataset.scale=Math.max(.4,Math.min(3,startScale*d/startDist));applyText()}
+   else el.style.fontSize=Math.max(12,Math.min(140,startFont*d/startDist))+'px'}
+  else if(ids.length===1){
+   var dx=e.clientX-prev.x,dy=e.clientY-prev.y;
+   if(Math.abs(dx)+Math.abs(dy)>2)moved=true;
+   if(isText){
+    el.dataset.x=Math.max(.08,Math.min(.92,+el.dataset.x+dx/r.width));
+    el.dataset.y=Math.max(.06,Math.min(.9,+el.dataset.y+dy/r.height));
+    if(moved)el.blur();applyText()}
+   else{
+    var x=parsePct(el.style.left,.5)+dx/r.width;
+    var y=parsePct(el.style.top,.5)+dy/r.height;
+    el.style.left=(Math.max(.05,Math.min(.95,x))*100)+'%';
+    el.style.top=(Math.max(.05,Math.min(.92,y))*100)+'%'}}});
+ function end(e){
+  var wasTap=!moved&&Date.now()-downAt<350;
+  delete pts[e.pointerId];
+  if(isText&&wasTap&&!Object.keys(pts).length)el.focus()}
+ el.addEventListener('pointerup',end);
+ el.addEventListener('pointercancel',end)}
+function scanTextStatus(){
+ var ta=document.getElementById('tsText');
+ if(ta)enhanceGesture(ta,true);
+ document.querySelectorAll('.tsStickerItem').forEach(function(el){
+  enhanceGesture(el,false)})}
+new MutationObserver(scanTextStatus).observe(document.body,{childList:true,subtree:true});
+scanTextStatus();
+/* sync DOM drag/pinch results into the posted status */
+var _postStoryPrev=postStory;
+postStory=function(type,data,extra){
+ if(type==='text'&&extra){
+  var ta=document.getElementById('tsText');
+  if(ta&&ta.dataset.x){extra.textX=+ta.dataset.x;extra.textY=+ta.dataset.y;
+   extra.textScale=+ta.dataset.scale||1}
+  var items=document.querySelectorAll('.tsStickerItem');
+  if(extra.stickers&&items.length===extra.stickers.length){
+   items.forEach(function(el,i){
+    extra.stickers[i].x=parsePct(el.style.left,extra.stickers[i].x);
+    extra.stickers[i].y=parsePct(el.style.top,extra.stickers[i].y);
+    extra.stickers[i].scale=(parseFloat(getComputedStyle(el).fontSize)||34)/34})}}
+ return _postStoryPrev(type,data,extra)};
+window._mayaRemaining={checkUpdate:mayaCheckUpdate,versionCode:APP_VERSION_CODE,
+ backBound:function(){return backBound}};
 })();
 </script>
 </body></html>
